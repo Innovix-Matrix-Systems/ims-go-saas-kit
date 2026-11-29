@@ -91,8 +91,8 @@ func (a *OpaqueAuthenticator) issue(ctx context.Context, userID int64, device st
 
 	var expiresAt pgtype.Timestamptz
 	var expires *time.Time
-	if a.cfg.TokenExpiration > 0 {
-		t := a.now().Add(a.cfg.TokenExpiration)
+	if lifetime := tokenLifetime(ctx, a.cfg.TokenExpiration); lifetime > 0 {
+		t := a.now().Add(lifetime)
 		expiresAt = pgtype.Timestamptz{Time: t, Valid: true}
 		expires = &t
 	}

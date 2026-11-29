@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-11-29
+
+**Sessions that page scripts cannot steal.** Brought back from the first product built on the kit.
+
+- **HttpOnly cookie sessions** for the client app and the developer dashboard: the token never
+  reaches JavaScript, so an injected script cannot copy it and use it elsewhere. It is the same
+  token, with the same expiry, revocation and session list. Mobile apps, scripts and MCP clients
+  keep using bearer tokens, unchanged. See
+  [Authentication → Cookie sessions](docs/guides/authentication.md#cookie-sessions).
+- **Cross-site requests are refused.** A browser app names itself in `X-Session-Client`; cookie
+  requests and cookie sign-ins must be same-origin (403 otherwise), on top of `SameSite=Strict`.
+- **"Keep me signed in" lasts 30 days** (`AUTH_REMEMBER_DAYS`); before, every session ended after
+  `AUTH_TOKEN_EXPIRATION`. Without it, the session ends when the browser closes.
+- **Tabs stay in step.** Signing in or out reloads the other tabs, and a deactivated account's
+  cookie is removed and the app returns to sign-in.
+- **Fix:** reloading on the two-factor recovery codes no longer leaves the app stuck on the setup
+  screen.
+
+**Upgrading**
+
+- Everyone signs in to the app and the dashboard once more.
+- If you set `CORS_ALLOWED_HEADERS` yourself, add `X-Session-Client`.
+- If the app is served from another domain than the API, set `AUTH_COOKIE_SESSIONS=false`;
+  cookies need one origin.
+- Code: `authn.Authenticate` now takes a `*authn.CookieSessions` (`Dependencies.Cookies`). In the
+  client app, `api()` calls made without a session pass `anonymous: true` instead of
+  `token: null`.
+
 ## [0.2.7] - 2026-11-27
 
 **Monthly or yearly on one plan, no lock-out after a lapse, and a subscriptions panel for staff.**
@@ -590,7 +618,8 @@ If you run this on a database created by the API starter, run `ims migrate`,
 `ims permission:sync` and `ims settings:sync`, then restart `ims queue` and `ims schedule`
 (announcements are delivered by a new scheduled task).
 
-[Unreleased]: https://github.com/Innovix-Matrix-Systems/ims-go-saas-kit/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Innovix-Matrix-Systems/ims-go-saas-kit/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Innovix-Matrix-Systems/ims-go-saas-kit/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Innovix-Matrix-Systems/ims-go-saas-kit/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Innovix-Matrix-Systems/ims-go-saas-kit/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Innovix-Matrix-Systems/ims-go-saas-kit/compare/v0.2.3...v0.2.5

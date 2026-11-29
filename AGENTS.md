@@ -87,7 +87,7 @@ web/dev/                      dashboard SPA (TanStack Router/Query, cmdk); embed
   src/components/ui.tsx       Card, Button, Chip, Drawer, Modal, Tabs, StatCard, Icon, ...
   src/components/inputs.tsx   Select, DatePicker, TimePicker (use these, never native <select>/date)
 web/app/                      client app SPA served at / (Vite + TanStack Router plugin, React Query, cmdk)
-  src/api/client.ts           api() wrapper: /api/v1 paths, ApiError (problem+json), token storage, app-wide events
+  src/api/client.ts           api() wrapper: /api/v1 paths, ApiError (problem+json), cookie session, app-wide events
   src/auth/session.ts         sign-in/2FA/sign-out, session query (profile + permissions), can()
   src/components/navigation.ts every page: label key, icon, group, `g` letter, required permission
   src/i18n/                   catalogs/<namespace>/<code>.json (en is the reference, others load on demand),
@@ -244,7 +244,10 @@ changes). Public pre-sign-in routes use `tenancy.Public` (`X-Tenant-Code`). Impe
 > an explicit tenant (SQL predicate `(@all_tenants OR tenant_id = @tenant_id)`). A query that
 > forgets it is a security bug. Cover each module with a cross-tenant isolation test.
 
-**Auth** — opaque tokens (`id|secret`, SHA-256 at rest, per device). `authn.UserID(r)` is
+**Auth** — opaque tokens (`id|secret`, SHA-256 at rest, per device). The browser apps hold
+theirs in an HttpOnly cookie (`authn.CookieSessions`: `X-Session-Client` header, same-origin
+check); every other client sends a bearer token, and code below `authn.Authenticate` cannot tell
+which. `authn.UserID(r)` is
 `auth()->id()`. Two-factor (`authn.TwoFactor`: `totp` or `email`, plus recovery codes) is asked
 after the password through the existing `OTP_REQUIRED` → `/verify-otp` step (`second_factor.go`);
 a tenant policy hands out setup-only tokens (`Identity.SetupOnly`, refused by tenancy with
@@ -414,6 +417,8 @@ Keep this list accurate; add to it when you make a non-obvious choice (also upda
 - Billing callbacks are confirmed with the gateway; subscribe is idempotent per tenant.
 - Error responses are unified RFC 9457.
 - OTP and recovery tokens are cache-only.
+- The browser apps keep their token in an HttpOnly cookie, selected by `X-Session-Client` and
+  accepted only same-origin; every other client uses bearer tokens (`docs/architecture/decisions.md` #61).
 - Backups are local-first with optional S3/R2 copies.
 - Dashboard: handlers call services (`dev/services.go`), mutations need `dev.manage` on the route,
   every mutation and dashboard sign-in is audited (`dev_actions`, with IP and browser).

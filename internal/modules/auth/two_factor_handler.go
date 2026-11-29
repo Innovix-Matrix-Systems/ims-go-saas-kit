@@ -20,6 +20,9 @@ type TwoFactorStartRequest struct {
 // TwoFactorCodeRequest carries a code from the app or the mail.
 type TwoFactorCodeRequest struct {
 	Code string `json:"code" validate:"required,max=20"`
+	// Remember carries the sign-in's "keep me signed in" to the full session
+	// that replaces a setup-only one (confirm only).
+	Remember bool `json:"remember"`
 }
 
 // PasswordRequest confirms the caller's password.
@@ -93,12 +96,17 @@ func (h *Handler) confirmTwoFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	data := twoFactorConfirmData{RecoveryCodes: codes}
 	if caller.SetupOnly && h.sessions != nil {
-		token, err := h.sessions.Upgrade(r.Context(), caller)
+		ctx, err := h.cookies.RequestContext(r, req.Remember)
 		if err != nil {
 			h.Error(w, r, err)
 			return
 		}
-		data.Token = &token.PlainText
+		token, err := h.sessions.Upgrade(ctx, caller)
+		if err != nil {
+			h.Error(w, r, err)
+			return
+		}
+		data.Token = h.deliver(w, r, token)
 	}
 	h.Data(w, r, http.StatusOK, data)
 }

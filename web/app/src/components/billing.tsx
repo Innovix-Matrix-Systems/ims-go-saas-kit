@@ -10,7 +10,7 @@ import { branchesEnabled } from '../product'
 export type Package = Schemas['Package']
 export type SubscriptionStatus = Schemas['SubscriptionStatusEnvelope']['data']
 
-export const publicPackagesQuery = { queryKey: ['public-packages'], queryFn: () => api<Package[]>('/public/packages', { token: null }) }
+export const publicPackagesQuery = { queryKey: ['public-packages'], queryFn: () => api<Package[]>('/public/packages', { anonymous: true }) }
 export const subscriptionStatusQuery = { queryKey: ['subscription-status'], queryFn: () => api<SubscriptionStatus>('/billing/subscription/status') }
 
 /**

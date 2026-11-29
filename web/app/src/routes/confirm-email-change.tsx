@@ -19,7 +19,7 @@ function ConfirmEmailChangePage() {
   useEffect(() => {
     if (!token || started.current) return
     started.current = true
-    api('/email/change/confirm', { method: 'POST', body: { token }, quiet: true, token: null })
+    api('/email/change/confirm', { method: 'POST', body: { token }, quiet: true, anonymous: true })
       .then(() => {
         // Every session was signed out, this browser's included.
         forgetSession()

@@ -331,3 +331,9 @@ numbered so code comments and reviews can refer to them. Each says **what** was 
 60. **Public plans are seeded in their own step.** `ims db:seed` runs `seeder.SeedPlans` after the
     base seed and creates a plan only when no package has its name, so prices staff edit are never
     overwritten. The test kit's base seed does not run it: tests create the packages they need.
+61. **Browser apps keep their token in an HttpOnly cookie; everyone else uses bearer.** Web storage
+    lets an injected script copy the token and use it elsewhere. The apps name themselves in
+    `X-Session-Client`, which asks for the cookie and selects it; cookie requests must be
+    same-origin (`Sec-Fetch-Site`/`Origin`), with `SameSite=Strict` as the first line. Same token
+    table and revocation, so nothing else changes. `AUTH_COOKIE_SESSIONS=false` keeps bearer for a
+    split-domain deployment (`docs/guides/authentication.md#cookie-sessions`).

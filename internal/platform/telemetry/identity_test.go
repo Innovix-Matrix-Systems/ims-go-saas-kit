@@ -70,7 +70,7 @@ func TestCapturedRequestKnowsTheUserAndTenant(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	}
-	handler := authn.Authenticate(fakeAuth{authn.Identity{UserID: 42, IsActive: true}}, responder)(
+	handler := authn.Authenticate(fakeAuth{authn.Identity{UserID: 42, IsActive: true}}, nil, responder)(
 		scope(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
 
 	entry := captureOne(t, handler)
@@ -90,7 +90,7 @@ func TestCapturedRequestKnowsTheImpersonator(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	}
-	handler := authn.Authenticate(fakeAuth{authn.Identity{UserID: 42, IsActive: true}}, responder)(
+	handler := authn.Authenticate(fakeAuth{authn.Identity{UserID: 42, IsActive: true}}, nil, responder)(
 		actAs(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
 
 	entry := captureOne(t, handler)

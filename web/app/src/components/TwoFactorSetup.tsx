@@ -24,9 +24,15 @@ interface Confirmed {
  */
 export function TwoFactorSetup({
   token,
+  remember,
+  onConfirmed,
   onDone,
 }: {
-  token?: string | null
+  token?: string
+  /** The sign-in's "keep me signed in", for the session that replaces a setup-only one. */
+  remember?: boolean
+  /** Two-factor is on (before the recovery codes are saved). */
+  onConfirmed?: (result: Confirmed) => void
   onDone: (result: Confirmed) => void
 }) {
   const t = useT()
@@ -69,7 +75,9 @@ export function TwoFactorSetup({
   const confirm = (event: FormEvent) => {
     event.preventDefault()
     void run(async () => {
-      setConfirmed(await api<Confirmed>('/two-factor/confirm', { method: 'POST', body: { code: code.trim() }, token, quiet: true }))
+      const result = await api<Confirmed>('/two-factor/confirm', { method: 'POST', body: { code: code.trim(), remember }, token, quiet: true })
+      setConfirmed(result)
+      onConfirmed?.(result)
     })
   }
 

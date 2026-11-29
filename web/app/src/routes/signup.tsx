@@ -34,7 +34,7 @@ function SignUpPage() {
       await api('/signup', {
         method: 'POST',
         quiet: true,
-        token: null,
+        anonymous: true,
         body: {
           name: name.trim(),
           email: email.trim(),

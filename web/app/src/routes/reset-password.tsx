@@ -29,7 +29,7 @@ function ResetPasswordPage() {
       await api('/reset-password', {
         method: 'POST',
         quiet: true,
-        token: null,
+        anonymous: true,
         body: { email, token, password, password_confirmation: confirm },
       })
       // Every session was revoked, including one in this browser.

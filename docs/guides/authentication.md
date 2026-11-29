@@ -44,6 +44,40 @@ Two features use OAuth, in opposite roles: [social login](social-login.md) (the 
 Google or GitHub) and the [MCP connector](mcp.md) (the API as a server for AI apps). See
 [OAuth in this kit](oauth.md).
 
+## Cookie sessions
+
+The client app and the developer dashboard never hold their token: it lives in an `HttpOnly`
+cookie, so page scripts (including an injected one) cannot read or copy it. It is the same token,
+with the same expiry, revocation and session list. Other clients keep using bearer tokens.
+
+A browser app sends `X-Session-Client: app` (or `dashboard`) on **every** request:
+
+- On `login`, `verify-otp`, social login and the two-factor confirm that ends a setup-only
+  sign-in, the server sets the cookie and answers `token: null`.
+- On later requests without `Authorization: Bearer`, the header says which cookie to read. A
+  bearer header always wins.
+
+| | App | Dashboard |
+| --- | --- | --- |
+| Cookie | `<APP_NAME>_session` | `<APP_NAME>_dev_session` |
+| Lasts | until the browser closes (token: `AUTH_TOKEN_EXPIRATION`); with `"remember": true`, `AUTH_REMEMBER_DAYS` (30) for both | as long as the token |
+
+Both are `HttpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` when `APP_URL` is https (or in
+production). `remember` applies to cookie sessions only, so a bearer client cannot ask for a
+longer token.
+
+**Cross-site requests are refused** (403) for cookie requests and cookie sign-ins:
+`Sec-Fetch-Site` must be `same-origin`, or, from a browser without it, any `Origin` must be the
+request's host or `APP_URL`'s. Another origin also cannot send the custom header without a CORS
+preflight. If you set `CORS_ALLOWED_HEADERS` yourself, include `X-Session-Client`.
+
+Logout revokes the token and clears the cookie; a cookie whose token is gone is cleared on the
+401, and so is a deactivated account's on its 403. The apps tell their other tabs about every
+sign-in and sign-out, because all tabs share the cookie.
+
+**App on another domain than the API:** cookies need one origin. Set `AUTH_COOKIE_SESSIONS=false`;
+sign-ins then return the token and the apps keep it in web storage, as bearer clients do.
+
 ## Login checks
 
 - **Throttling**: `AUTH_LOGIN_MAX_ATTEMPTS` failures per e-mail + IP within

@@ -62,8 +62,8 @@ const branches = useQuery({
 
 It adds what every request needs, so screens never do:
 
-- `Authorization: Bearer …` from the stored token, and `Accept-Language` from the chosen
-  language, so server messages come back translated.
+- `X-Session-Client: app`, so the server reads the session cookie, and `Accept-Language` from the
+  chosen language, so server messages come back translated.
 - The **acting headers** (`X-Acting-Tenant`, `X-Acting-User`) while staff are inside an
   organization or logged in as a user.
 - An `Idempotency-Key` when the call passes `idempotent: true`, so a double-clicked create or
@@ -76,8 +76,10 @@ ticket. Answers that change the whole app are turned into app-wide events instea
 user out, `TWO_FACTOR_SETUP_REQUIRED` opens the setup screen, `TENANT_SUSPENDED` and
 `MAINTENANCE_MODE` show their status screens.
 
-The token lives in `sessionStorage` (this tab only) unless the user ticks **Keep me signed in**,
-which uses `localStorage`. It is never put in a URL.
+The token is in an `HttpOnly` cookie that the app's code cannot read
+([cookie sessions](../guides/authentication.md#cookie-sessions)). The session ends when the browser
+closes unless the user ticks **Keep me signed in** (30 days). Web storage holds only a marker
+that a session exists, and every tab reloads when one of them signs in or out.
 
 ## Signing in and the screens outside the app
 

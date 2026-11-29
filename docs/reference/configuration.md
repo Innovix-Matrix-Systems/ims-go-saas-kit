@@ -103,6 +103,8 @@ effective values with secrets masked.
 | --- | --- | --- |
 | `AUTH_TOKEN_EXPIRATION` | `1440` | minutes; 0 = never (refused in production) |
 | `AUTH_SESSION_IDLE_DAYS` | `0` | *Optional.* sign out sessions unused this long (0 = never) |
+| `AUTH_COOKIE_SESSIONS` | `true` | *Optional.* browser apps use an HttpOnly cookie (false: app on another domain) |
+| `AUTH_REMEMBER_DAYS` | `30` | *Optional.* how long "keep me signed in" lasts |
 | `AUTH_REQUIRE_2FA_PLATFORM` | `false` | *Optional.* platform accounts must turn on two-factor |
 | `DEDUPE_ENABLED` | `true` | *Optional.* refuse a write sent twice (409 DUPLICATE_REQUEST) |
 | `DEDUPE_WINDOW` | `3s` | *Optional.* how long after success a repeat is refused |

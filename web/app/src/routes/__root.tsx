@@ -1,7 +1,7 @@
 import { Link, Outlet, createRootRoute, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { onApiEvent } from '../api/client'
-import { forgetSession } from '../auth/session'
+import { forgetSession, requireTwoFactorSetup } from '../auth/session'
 import { StatusScreen } from '../components/StatusScreen'
 import { Icon } from '../components/ui'
 import { useT } from '../i18n'
@@ -29,6 +29,7 @@ function Root() {
             if (pathname !== '/login') void navigate({ to: '/login' })
             return
           case 'two-factor-setup-required':
+            requireTwoFactorSetup()
             void navigate({ to: '/setup-two-factor' })
             return
           case 'tenant-suspended':

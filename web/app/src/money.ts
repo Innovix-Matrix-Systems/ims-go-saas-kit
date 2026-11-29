@@ -14,7 +14,7 @@ export type CurrencyList = Schemas['PublicCurrenciesEnvelope']['data']
  */
 export const currenciesQuery = {
   queryKey: ['public-currencies'],
-  queryFn: () => api<CurrencyList>('/public/currencies', { token: null }),
+  queryFn: () => api<CurrencyList>('/public/currencies', { anonymous: true }),
   staleTime: 60_000,
   refetchOnWindowFocus: true,
 }

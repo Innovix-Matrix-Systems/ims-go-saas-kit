@@ -1,11 +1,11 @@
 import { Link, createFileRoute, redirect, type ErrorComponentProps } from '@tanstack/react-router'
-import { getToken } from '../api/client'
+import { isSignedIn } from '../api/client'
 import { AppShell } from '../components/AppShell'
 import { Button, CodeBlock, Icon } from '../components/ui'
 
 export const Route = createFileRoute('/_app')({
   beforeLoad: () => {
-    if (!getToken()) {
+    if (!isSignedIn()) {
       throw redirect({ to: '/login' })
     }
   },

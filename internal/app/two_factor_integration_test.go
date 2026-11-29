@@ -288,3 +288,45 @@ func TestRecoveryCodesUnderConcurrency(t *testing.T) {
 		t.Fatalf("codes left = %d, want 5 (no lost mark)", n)
 	}
 }
+
+// A browser app's setup-only session travels in the cookie, reaches only the
+// setup routes, and enrolment replaces it with a full, remembered one.
+func TestTwoFactorSetupWithCookieSession(t *testing.T) {
+	app := testkit.New(t)
+	tenantID := app.Tenant(t, "Strict Browser")
+	user := app.User(t, testkit.InTenant(tenantID))
+	if err := app.Deps.Platform.Settings.Set(context.Background(), tenancy.Scope{TenantID: tenantID}, "security.require_two_factor", true); err != nil {
+		t.Fatalf("require two-factor: %v", err)
+	}
+	var answer loginAnswer
+	response := app.Browser("app").Post("/api/v1/login",
+		map[string]any{"email": user.Email, "password": testkit.Password, "device": "web", "remember": true}).
+		Status(t, http.StatusOK)
+	response.Data(t, &answer)
+	if answer.Status != authn.StatusTwoFactorSetup || answer.Token != nil {
+		t.Fatalf("login = %+v, want a setup-only session in the cookie", answer)
+	}
+	setupOnly := cookieClient(t, app, "app", response)
+	requireErrorCode(t, setupOnly.Get("/api/v1/branch"), http.StatusForbidden, "TWO_FACTOR_SETUP_REQUIRED")
+
+	var setup struct {
+		Secret string `json:"secret"`
+	}
+	setupOnly.Post("/api/v1/two-factor", map[string]any{"method": "totp", "password": testkit.Password}).
+		Status(t, http.StatusOK).Data(t, &setup)
+	var confirmed struct {
+		Token *string `json:"token"`
+	}
+	response = setupOnly.Post("/api/v1/two-factor/confirm",
+		map[string]any{"code": testkit.TOTP(t, setup.Secret, 0), "remember": true}).Status(t, http.StatusOK)
+	response.Data(t, &confirmed)
+	if confirmed.Token != nil {
+		t.Fatal("the full token was returned in the body of a cookie session")
+	}
+	full := cookieClient(t, app, "app", response)
+	full.Get("/api/v1/branch").Status(t, http.StatusOK)
+	setupOnly.Get("/api/v1/two-factor").Status(t, http.StatusUnauthorized)
+	if cookie := app.SessionCookie("app", response); cookie.MaxAge < 29*24*60*60 {
+		t.Fatalf("MaxAge = %d, want the remembered sign-in kept", cookie.MaxAge)
+	}
+}
