@@ -251,6 +251,10 @@ func linkOrigin(r *http.Request) (scheme, host string) {
 	return requestScheme(r), r.Host
 }
 
+// IsHTTPS reports whether the client reached the server over HTTPS, directly
+// or through a trusted proxy.
+func IsHTTPS(r *http.Request) bool { return requestScheme(r) == "https" }
+
 func requestScheme(r *http.Request) string {
 	if trustedProxy(r.Context()) {
 		if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {

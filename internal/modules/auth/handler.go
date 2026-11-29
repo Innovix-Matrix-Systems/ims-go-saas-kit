@@ -20,6 +20,7 @@ type Handler struct {
 	users    *identity.Service
 	checker  *authz.Checker
 	signIns  SignInRecorder
+	cookies  *authn.CookieSessions
 	httpx.Kit
 }
 
@@ -48,6 +49,12 @@ func NewHandler(service *authn.Service, users *identity.Service, checker *authz.
 // WithRecovery enables the forgot-password and e-mail verification routes.
 func (h *Handler) WithRecovery(recovery *authn.Recovery) *Handler {
 	h.recovery = recovery
+	return h
+}
+
+// WithCookieSessions lets the browser apps sign in with a session cookie.
+func (h *Handler) WithCookieSessions(cookies *authn.CookieSessions) *Handler {
+	h.cookies = cookies
 	return h
 }
 
@@ -139,6 +146,9 @@ type LoginRequest struct {
 	Email    string `json:"email" validate:"required,email"`
 	Password string `json:"password" validate:"required,max=72"`
 	Device   string `json:"device" validate:"required,max=100"`
+	// Remember keeps a cookie session for AUTH_REMEMBER_DAYS ("keep me
+	// signed in"); bearer sign-ins ignore it.
+	Remember bool `json:"remember"`
 }
 
 // VerifyOTPRequest is the OTP completion payload.
@@ -146,6 +156,8 @@ type VerifyOTPRequest struct {
 	Email  string `json:"email" validate:"required,email"`
 	OTP    string `json:"otp" validate:"required,max=20"` // a 6-digit code or a recovery code
 	Device string `json:"device" validate:"required,max=100"`
+	// Remember is LoginRequest.Remember.
+	Remember bool `json:"remember"`
 }
 
 // LogoutRequest revokes one device token.
@@ -169,7 +181,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if !h.Bind(w, r, &req) {
 		return
 	}
-	result, err := h.service.Login(r.Context(), req.Email, req.Password, req.Device, clientIP(r))
+	ctx, err := h.cookies.RequestContext(r, req.Remember)
+	if err != nil {
+		h.Error(w, r, err)
+		return
+	}
+	result, err := h.service.Login(ctx, req.Email, req.Password, req.Device, clientIP(r))
 	if h.signIns != nil && req.Device == DashboardDevice {
 		var userID int64
 		if err == nil && result != nil && result.User != nil {
@@ -189,7 +206,12 @@ func (h *Handler) verifyOTP(w http.ResponseWriter, r *http.Request) {
 	if !h.Bind(w, r, &req) {
 		return
 	}
-	result, err := h.service.VerifyOTP(r.Context(), req.Email, req.OTP, req.Device, clientIP(r))
+	ctx, err := h.cookies.RequestContext(r, req.Remember)
+	if err != nil {
+		h.Error(w, r, err)
+		return
+	}
+	result, err := h.service.VerifyOTP(ctx, req.Email, req.OTP, req.Device, clientIP(r))
 	if h.signIns != nil && req.Device == DashboardDevice {
 		var userID int64
 		if err == nil && result != nil && result.User != nil {
@@ -231,6 +253,9 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	if h.signIns != nil && req.Device == DashboardDevice {
 		h.signIns.SignOut(r.Context(), identity.UserID)
 	}
+	if client := h.cookies.Client(r); client != "" {
+		h.cookies.Clear(w, r, client)
+	}
 	h.NoContent(w)
 }
 
@@ -247,7 +272,7 @@ func (h *Handler) respondLogin(w http.ResponseWriter, r *http.Request, result *a
 	}
 	var token *string
 	if result.Token != nil {
-		token = &result.Token.PlainText
+		token = h.deliver(w, r, *result.Token)
 	}
 	h.Data(w, r, http.StatusOK, loginData{
 		User:    identity.NewResponse(*user, roles, nil),
@@ -256,6 +281,16 @@ func (h *Handler) respondLogin(w http.ResponseWriter, r *http.Request, result *a
 		Token:   token,
 		Method:  result.Method,
 	})
+}
+
+// deliver hands a new token to the caller: in the session cookie for a
+// browser app (nil, so page scripts never see it), else in the response.
+func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, token authn.Token) *string {
+	if client := h.cookies.Client(r); client != "" {
+		h.cookies.Set(w, r, client, token)
+		return nil
+	}
+	return &token.PlainText
 }
 
 func clientIP(r *http.Request) string {

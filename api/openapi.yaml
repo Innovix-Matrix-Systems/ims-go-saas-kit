@@ -304,6 +304,11 @@ paths:
       summary: Authenticate with email and password
       operationId: authLogin
       security: []
+      parameters:
+        - {$ref: "#/components/parameters/SessionClient"}
+      description: >-
+        A browser app sends `X-Session-Client` and gets the token in an HttpOnly cookie instead of
+        the response (`token` is null). The request must be same-origin (403 otherwise).
       requestBody:
         required: true
         content:
@@ -320,6 +325,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LoginEnvelope"}
         "401": *unauthorized
+        "403": *forbidden
         "422": *validationFailed
         "429": *tooManyRequests
 
@@ -332,6 +338,8 @@ paths:
       summary: Complete login by verifying an OTP
       operationId: authVerifyOTP
       security: []
+      parameters:
+        - {$ref: "#/components/parameters/SessionClient"}
       requestBody:
         required: true
         content:
@@ -344,6 +352,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LoginEnvelope"}
         "401": *unauthorized
+        "403": *forbidden
         "422": *validationFailed
         "429": *tooManyRequests
 
@@ -377,6 +386,7 @@ paths:
       operationId: authSocialLogin
       security: []
       parameters:
+        - {$ref: "#/components/parameters/SessionClient"}
         - name: provider
           in: path
           required: true
@@ -1182,6 +1192,8 @@ paths:
         recovery codes, shown once: each signs in once when the phone or mailbox is lost. A
         caller signed in with a setup-only token also gets a full `token` that replaces it.
       operationId: twoFactorConfirm
+      parameters:
+        - {$ref: "#/components/parameters/SessionClient"}
       requestBody:
         required: true
         content:
@@ -1191,6 +1203,7 @@ paths:
               required: [code]
               properties:
                 code: {type: string, maxLength: 20}
+                remember: {type: boolean, description: "Keep the full session that replaces a setup-only one (cookie sessions)."}
       responses:
         "200":
           description: Recovery codes (and a full token after a setup-only sign-in).
@@ -1203,6 +1216,7 @@ paths:
                   data: {$ref: "#/components/schemas/TwoFactorRecoveryCodes"}
         "400": *badRequest
         "401": *unauthorized
+        "403": *forbidden
         "409": *conflict
         "422": *validationFailed
 
@@ -7777,6 +7791,15 @@ components:
         read-only global view; set them before a write on a tenant-resolved route.
         Sent only when impersonating — there is no default.
       schema: {type: integer, format: int64}
+    SessionClient:
+      name: X-Session-Client
+      in: header
+      required: false
+      schema: {type: string, enum: [app, dashboard]}
+      description: >-
+        Sent by the browser apps on every request. A sign-in then answers with the token in an
+        HttpOnly cookie, and later requests without an Authorization header use that cookie.
+        Cookie requests must be same-origin. Other clients leave it out and use bearer tokens.
     ActingBranch:
       name: X-Acting-Branch
       in: header
@@ -8172,6 +8195,7 @@ components:
         email: {type: string, format: email}
         password: {type: string, maxLength: 72}
         device: {type: string, maxLength: 100}
+        remember: {type: boolean, description: "Cookie sessions only: keep me signed in for AUTH_REMEMBER_DAYS."}
       example:
         email: superadmin@ims.com
         password: "123456"
@@ -8184,6 +8208,7 @@ components:
         email: {type: string, format: email}
         otp: {type: string}
         device: {type: string, maxLength: 100}
+        remember: {type: boolean, description: "As in LoginRequest."}
       example:
         email: superadmin@ims.com
         otp: "123456"
@@ -8198,6 +8223,7 @@ components:
         code_verifier: {type: string, minLength: 43, maxLength: 128, description: The PKCE verifier the client used.}
         redirect_uri: {type: string, format: uri, maxLength: 2048, description: The redirect URI the client used.}
         device: {type: string, maxLength: 100}
+        remember: {type: boolean, description: "As in LoginRequest."}
       example:
         id_token: eyJhbGciOiJSUzI1NiIs...
         device: web

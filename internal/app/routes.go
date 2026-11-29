@@ -94,7 +94,7 @@ func (d *Dependencies) Router() http.Handler {
 		r.Get("/dev", d.DevUI.ServeHTTP)
 		r.HandleFunc("/dev/*", d.DevUI.ServeHTTP)
 		r.Route("/dev/api", func(r chi.Router) {
-			r.Use(authn.Authenticate(d.Authenticator, d.Responder))
+			r.Use(authn.Authenticate(d.Authenticator, d.Cookies, d.Responder))
 			r.Use(tenancy.Exempt(d.Responder))
 			r.Use(authz.Require(d.Checker, authz.PermDevView, d.Responder))
 			d.Dev.RegisterRoutes(r)
@@ -126,7 +126,7 @@ func (d *Dependencies) Router() http.Handler {
 		})
 
 		r.Group(func(r chi.Router) {
-			r.Use(authn.Authenticate(d.Authenticator, d.Responder))
+			r.Use(authn.Authenticate(d.Authenticator, d.Cookies, d.Responder))
 			// Without a matching Accept-Language, answer in the account's
 			// language, then the organization's (internal/app/locale.go).
 			if d.Platform != nil {

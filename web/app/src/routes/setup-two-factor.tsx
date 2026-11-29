@@ -1,15 +1,14 @@
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { setToken } from '../api/client'
-import { getSetupOnlySession, signOut } from '../auth/session'
+import { useState } from 'react'
+import { getSetupOnlySession, signOut, startSession } from '../auth/session'
 import { AuthCard } from '../components/form'
 import { TwoFactorSetup } from '../components/TwoFactorSetup'
 import { Button } from '../components/ui'
 import { useT } from '../i18n'
-import { queryClient } from '../query'
 
 // The organization requires two-factor authentication and the sign-in only
-// produced a setup-only token: the user turns it on here, and the server
-// answers with a full session token.
+// produced a setup-only session: the user turns it on here, and the server
+// replaces it with a full one.
 
 export const Route = createFileRoute('/setup-two-factor')({
   beforeLoad: () => {
@@ -21,7 +20,8 @@ export const Route = createFileRoute('/setup-two-factor')({
 function SetupTwoFactorPage() {
   const t = useT()
   const navigate = useNavigate()
-  const setup = getSetupOnlySession()
+  // As it was on opening the page: confirming replaces the setup-only session.
+  const [setup] = useState(getSetupOnlySession)
 
   return (
     <AuthCard
@@ -35,15 +35,11 @@ function SetupTwoFactorPage() {
     >
       <TwoFactorSetup
         token={setup?.token}
-        onDone={(result) => {
-          if (result.token) {
-            setToken(result.token, setup?.remember ?? false)
-            queryClient.clear()
-            void navigate({ to: '/' })
-          } else {
-            void navigate({ to: '/login' })
-          }
-        }}
+        remember={setup?.remember}
+        // The server has already replaced the session, so mark it signed in
+        // now: a reload on the recovery codes must not return to setup.
+        onConfirmed={(result) => startSession(result.token, setup?.remember ?? false)}
+        onDone={() => void navigate({ to: '/' })}
       />
     </AuthCard>
   )

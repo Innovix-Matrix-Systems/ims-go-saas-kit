@@ -32,7 +32,7 @@ func fakeAPI(status int, response string, got *seen) http.Handler {
 			host: req.Host, headers: req.Header.Clone(),
 		}
 		// What authn.Authenticate would do with the dispatched identity.
-		authn.Authenticate(nil, nil)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		authn.Authenticate(nil, nil, nil)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			got.identity, _ = authn.IdentityFromContext(r.Context())
 		})).ServeHTTP(w, req)
 		got.call, _ = httpx.MCPCallFrom(req.Context())

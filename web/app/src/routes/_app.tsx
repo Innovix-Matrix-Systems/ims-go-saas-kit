@@ -1,6 +1,6 @@
 import { createFileRoute, redirect, type ErrorComponentProps } from '@tanstack/react-router'
-import { ApiError, getActing, setActing } from '../api/client'
-import { forgetSession, isSignedIn, sessionQuery } from '../auth/session'
+import { ApiError, getActing, isSessionOver, setActing } from '../api/client'
+import { forgetSession, getSetupOnlySession, isSignedIn, requireTwoFactorSetup, sessionQuery } from '../auth/session'
 import { AppShell } from '../components/AppShell'
 import { ShellSkeleton } from '../components/Skeleton'
 import { StatusScreen } from '../components/StatusScreen'
@@ -11,6 +11,7 @@ import { queryClient } from '../query'
 export const Route = createFileRoute('/_app')({
   beforeLoad: ({ location }) => {
     if (!isSignedIn()) {
+      if (getSetupOnlySession()) throw redirect({ to: '/setup-two-factor' })
       throw redirect({ to: '/login', search: { next: location.href === '/' ? undefined : location.href } })
     }
   },
@@ -21,11 +22,15 @@ export const Route = createFileRoute('/_app')({
     try {
       return await queryClient.ensureQueryData(sessionQuery)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+      // Not while acting: a deactivated target is dropped below instead.
+      if (error instanceof ApiError && isSessionOver(error) && !(getActing() && error.status !== 401)) {
         forgetSession(true)
         throw redirect({ to: '/login' })
       }
-      if (error instanceof ApiError && error.code === 'TWO_FACTOR_SETUP_REQUIRED') throw redirect({ to: '/setup-two-factor' })
+      if (error instanceof ApiError && error.code === 'TWO_FACTOR_SETUP_REQUIRED') {
+        requireTwoFactorSetup()
+        throw redirect({ to: '/setup-two-factor' })
+      }
       if (error instanceof ApiError && error.code === 'TENANT_SUSPENDED') throw redirect({ to: '/suspended' })
       if (error instanceof ApiError && error.code === 'MAINTENANCE_MODE') throw redirect({ to: '/maintenance' })
       // Acting as someone who can no longer be acted as (deactivated, gone):

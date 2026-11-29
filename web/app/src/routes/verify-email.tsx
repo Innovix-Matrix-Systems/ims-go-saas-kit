@@ -22,7 +22,7 @@ function VerifyEmailPage() {
   useEffect(() => {
     if (!token || started.current) return
     started.current = true
-    api('/email/verify', { method: 'POST', body: { token }, quiet: true, token: null })
+    api('/email/verify', { method: 'POST', body: { token }, quiet: true, anonymous: true })
       .then(() => setState('done'))
       .catch(() => setState('failed'))
   }, [token])
@@ -31,7 +31,7 @@ function VerifyEmailPage() {
     event.preventDefault()
     setBusy(true)
     try {
-      await api('/email/verification-notification', { method: 'POST', body: { email: email.trim() }, quiet: true, token: null })
+      await api('/email/verification-notification', { method: 'POST', body: { email: email.trim() }, quiet: true, anonymous: true })
     } catch {
       /* the answer is the same either way */
     } finally {

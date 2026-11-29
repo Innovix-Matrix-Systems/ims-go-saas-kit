@@ -32,7 +32,7 @@ function AcceptInvitationPage() {
 
   useEffect(() => {
     if (!token || !email) return
-    api<Preview>('/invitation/preview', { method: 'POST', body: { email, token }, quiet: true, token: null })
+    api<Preview>('/invitation/preview', { method: 'POST', body: { email, token }, quiet: true, anonymous: true })
       .then(setPreview)
       .catch(() => setInvalid(true))
   }, [token, email])
@@ -45,7 +45,7 @@ function AcceptInvitationPage() {
       await api('/invitation/accept', {
         method: 'POST',
         quiet: true,
-        token: null,
+        anonymous: true,
         body: { email, token, password, password_confirmation: confirm },
       })
       setDone(true)

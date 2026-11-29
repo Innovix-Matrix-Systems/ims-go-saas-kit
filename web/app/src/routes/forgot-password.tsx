@@ -21,7 +21,7 @@ function ForgotPasswordPage() {
     setBusy(true)
     errors.clear()
     try {
-      await api('/forgot-password', { method: 'POST', body: { email: email.trim() }, quiet: true, token: null })
+      await api('/forgot-password', { method: 'POST', body: { email: email.trim() }, quiet: true, anonymous: true })
       setSent(true)
     } catch (cause) {
       errors.setError(cause instanceof Error ? cause : new Error(String(cause)))

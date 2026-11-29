@@ -8,8 +8,10 @@ import (
 	"github.com/Innovix-Matrix-Systems/ims-go-saas-kit/internal/platform/httpx"
 )
 
-// Authenticate resolves the bearer token into an Identity in the context.
-func Authenticate(auth Authenticator, responder *httpx.Responder) func(http.Handler) http.Handler {
+// Authenticate resolves the request's access token into an Identity in the
+// context: the bearer header, or else the session cookie of a browser app
+// (cookies; nil accepts bearer tokens only).
+func Authenticate(auth Authenticator, cookies *CookieSessions, responder *httpx.Responder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// An MCP tool call's sub-request: the /mcp endpoint already
@@ -20,12 +22,18 @@ func Authenticate(auth Authenticator, responder *httpx.Responder) func(http.Hand
 				return
 			}
 
-			header := r.Header.Get("Authorization")
-			if !strings.HasPrefix(header, "Bearer ") {
-				responder.Error(w, r, apperr.New(apperr.TokenMissing, "Authentication is required."))
-				return
+			// A bearer header wins over a cookie. Other schemes (a proxy's
+			// basic auth, which the browser adds by itself) are ignored.
+			raw, fromCookie := "", ""
+			if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
+				raw = strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+			} else if client, token := cookies.Token(r); client != "" {
+				if err := cookies.Check(r); err != nil {
+					responder.Error(w, r, err)
+					return
+				}
+				raw, fromCookie = token, client
 			}
-			raw := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 			if raw == "" {
 				responder.Error(w, r, apperr.New(apperr.TokenMissing, "Authentication is required."))
 				return
@@ -33,6 +41,10 @@ func Authenticate(auth Authenticator, responder *httpx.Responder) func(http.Hand
 
 			identity, err := auth.Verify(r.Context(), raw)
 			if err != nil {
+				// A cookie whose token is gone would be sent for ever.
+				if fromCookie != "" && (apperr.Is(err, apperr.TokenInvalid) || apperr.Is(err, apperr.TokenExpired)) {
+					cookies.Clear(w, r, fromCookie)
+				}
 				responder.Error(w, r, err)
 				return
 			}
@@ -43,6 +55,11 @@ func Authenticate(auth Authenticator, responder *httpx.Responder) func(http.Hand
 				return
 			}
 			if !identity.IsActive {
+				// Every route refuses the account, logout too, so the browser
+				// would keep its cookie with no way to drop it.
+				if fromCookie != "" {
+					cookies.Clear(w, r, fromCookie)
+				}
 				responder.Error(w, r, apperr.New(apperr.AccountDeactivated, "Your account is deactivated."))
 				return
 			}

@@ -47,6 +47,12 @@ type Auth struct {
 	// (AUTH_SESSION_IDLE_DAYS, default 0 = never; expired tokens are always
 	// pruned by the auth.prune-tokens task).
 	SessionIdleDays int
+	// CookieSessions lets the browser apps sign in with an HttpOnly cookie
+	// instead of holding the token (AUTH_COOKIE_SESSIONS, default true).
+	CookieSessions bool
+	// RememberFor is how long the app's "keep me signed in" lasts
+	// (AUTH_REMEMBER_DAYS, default 30; 0 = as any other sign-in).
+	RememberFor time.Duration
 	// RequireTwoFactorPlatform makes platform accounts (no tenant) turn on
 	// two-factor authentication (AUTH_REQUIRE_2FA_PLATFORM, default false);
 	// tenants decide for their users with security.require_two_factor.
@@ -117,6 +123,17 @@ func (c *Config) loadAuth() error {
 	if cfg.SessionIdleDays, err = getInt("AUTH_SESSION_IDLE_DAYS", 0); err != nil {
 		return err
 	}
+	if cfg.CookieSessions, err = getBool("AUTH_COOKIE_SESSIONS", true); err != nil {
+		return err
+	}
+	rememberDays, err := getInt("AUTH_REMEMBER_DAYS", 30)
+	if err != nil {
+		return err
+	}
+	if rememberDays < 0 {
+		return fmt.Errorf("AUTH_REMEMBER_DAYS must be zero or more, got %d", rememberDays)
+	}
+	cfg.RememberFor = time.Duration(rememberDays) * 24 * time.Hour
 	if cfg.RequireTwoFactorPlatform, err = getBool("AUTH_REQUIRE_2FA_PLATFORM", false); err != nil {
 		return err
 	}

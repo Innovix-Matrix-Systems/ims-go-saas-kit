@@ -46,9 +46,11 @@ A React 19 single-page app, built with Vite, routed by TanStack Router (one file
 `src/routes/`, code-split) and fed by TanStack Query. It is a client of the public API like any
 other: it has no endpoints of its own and no privileged access.
 
-- **API client** (`src/api/client.ts`): adds the bearer token, `Accept-Language`, the acting
-  headers while staff impersonate, and an `Idempotency-Key` on creates; turns problem responses
-  into a typed `ApiError` and app-wide events (401, two-factor required, suspended, maintenance).
+- **API client** (`src/api/client.ts`): names the app so the server reads its
+  [session cookie](../guides/authentication.md#cookie-sessions) (the code never holds the token),
+  adds `Accept-Language`, the acting headers while staff impersonate, and an `Idempotency-Key` on
+  creates; turns problem responses into a typed `ApiError` and app-wide events (401, two-factor
+  required, suspended, maintenance).
 - **Types** come from `api/openapi.yaml` (`npm run openapi:gen` → `src/api/schema.d.ts`), so a
   contract change that breaks a screen fails its typecheck in CI.
 - **Session** (`src/auth/session.ts`): the profile and permissions load before any signed-in page

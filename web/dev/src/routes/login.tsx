@@ -1,13 +1,13 @@
 import { useForm } from '@tanstack/react-form'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
-import { clearSession, fetchMe, getToken, login, setCachedMe, setToken, verifyOTP } from '../api/client'
+import { announceSessionChange, fetchMe, isSignedIn, login, revokeSession, setCachedMe, setToken, verifyOTP } from '../api/client'
 import type { LoginResult } from '../api/types'
 import { ErrorBox, Icon, Spinner } from '../components/ui'
 
 export const Route = createFileRoute('/login')({
   beforeLoad: () => {
-    if (getToken()) {
+    if (isSignedIn()) {
       throw redirect({ to: '/' })
     }
   },
@@ -27,22 +27,27 @@ function LoginPage() {
   const [step, setStep] = useState<CodeStep | null>(null)
   const [code, setCode] = useState('')
 
-  /** Stores the token of a finished sign-in and opens the dashboard. */
+  /** Opens the dashboard after a finished sign-in. */
   const finish = async (result: LoginResult) => {
     if (result.status === 'TWO_FACTOR_SETUP_REQUIRED') {
+      // The setup-only session is of no use here: do not leave it behind.
+      setToken(result.token ?? null)
+      await revokeSession()
       throw new Error(
         'This account must turn on two-factor authentication first (POST /api/v1/two-factor), then sign in again.',
       )
     }
-    if (result.status !== 'AUTH_SUCCESS' || !result.token) {
+    if (result.status !== 'AUTH_SUCCESS') {
       throw new Error(`Login did not complete (${result.status}).`)
     }
-    setToken(result.token)
+    // Null for a cookie session: the cookie is already set.
+    setToken(result.token ?? null)
     try {
       const me = await fetchMe()
       setCachedMe(me)
+      announceSessionChange()
     } catch {
-      clearSession()
+      await revokeSession()
       throw new Error('This account does not have access to the developer dashboard.')
     }
     window.location.assign('/dev/')

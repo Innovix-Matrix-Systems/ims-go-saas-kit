@@ -1,6 +1,13 @@
 import type { LoginResult, Me } from './types'
 
-const TOKEN_KEY = 'ims.dev.token'
+// The access token lives in an HttpOnly cookie the server sets: this code
+// never sees it. CLIENT_HEADER asks for the cookie at sign-in and makes the
+// server read it afterwards. The cached profile (no secret) marks a signed-in
+// browser for the route guards. A server with AUTH_COOKIE_SESSIONS=false
+// returns the token instead, which is then kept in localStorage.
+const CLIENT_HEADER = 'X-Session-Client'
+const CLIENT_NAME = 'dashboard'
+const TOKEN_KEY = 'ims.dev.bearer'
 const ME_KEY = 'ims.dev.me'
 
 /** RFC 9457 problem body as rendered by the API. */
@@ -44,7 +51,14 @@ function problemError(status: number, payload: unknown): ApiError {
   return new ApiError(detail, status, problem)
 }
 
-export function getToken(): string | null {
+// The token used to be kept under this key; nothing reads it any more.
+try {
+  localStorage.removeItem('ims.dev.token')
+} catch {
+  /* storage disabled */
+}
+
+function getToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_KEY)
   } catch {
@@ -66,11 +80,12 @@ export function getCachedMe(): Me | null {
     const raw = localStorage.getItem(ME_KEY)
     return raw ? (JSON.parse(raw) as Me) : null
   } catch {
-    return null
+    return memoryMe
   }
 }
 
 export function setCachedMe(me: Me | null): void {
+  memoryMe = me
   try {
     if (me) localStorage.setItem(ME_KEY, JSON.stringify(me))
     else localStorage.removeItem(ME_KEY)
@@ -79,25 +94,55 @@ export function setCachedMe(me: Me | null): void {
   }
 }
 
-export function clearSession(): void {
-  setToken(null)
-  setCachedMe(null)
+let memoryMe: Me | null = null
+
+export function isSignedIn(): boolean {
+  return getCachedMe() !== null
 }
 
-/** Signs out: revokes the token on the server, then clears the session. */
-export async function logoutRedirect(): Promise<void> {
+// Every tab shares the cookie, so a sign-in or sign-out in one changes who the
+// others are: they reload.
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ims.dev.session')
+channel?.addEventListener('message', () => window.location.reload())
+
+export function announceSessionChange(): void {
+  channel?.postMessage('changed')
+}
+
+/** The headers every request carries. */
+function sessionHeaders(json = false): Headers {
+  const headers = new Headers({ [CLIENT_HEADER]: CLIENT_NAME })
+  if (json) headers.set('Content-Type', 'application/json')
   const token = getToken()
-  if (token) {
-    try {
-      await fetch(new URL('/api/v1/logout', window.location.origin).toString(), {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device: 'dev-dashboard' }),
-      })
-    } catch {
-      /* offline: the local session is still cleared */
-    }
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  return headers
+}
+
+export function clearSession(): void {
+  const had = isSignedIn()
+  setToken(null)
+  setCachedMe(null)
+  // Only on a change, so tabs cannot keep reloading each other.
+  if (had) announceSessionChange()
+}
+
+/** Revokes the session on the server and clears the cookie (best effort). */
+export async function revokeSession(): Promise<void> {
+  try {
+    await fetch('/api/v1/logout', {
+      method: 'POST',
+      headers: sessionHeaders(true),
+      body: JSON.stringify({ device: 'dev-dashboard' }),
+    })
+  } catch {
+    /* offline: the local session is still cleared */
   }
+  setToken(null)
+}
+
+/** Signs out: revokes the session on the server, then clears it here. */
+export async function logoutRedirect(): Promise<void> {
+  await revokeSession()
   clearSession()
   window.location.assign('/dev/login')
 }
@@ -121,10 +166,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       url.searchParams.set(key, String(value))
     }
   }
-  const headers = new Headers()
-  if (options.body !== undefined) headers.set('Content-Type', 'application/json')
-  const token = getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const headers = sessionHeaders(options.body !== undefined)
 
   const response = await fetch(url.toString(), {
     method: options.method ?? 'GET',
@@ -153,7 +195,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 
 export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(new URL(path, window.location.origin).toString(), {
-    headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : undefined,
+    headers: sessionHeaders(),
     signal,
   })
   if (!response.ok) {
@@ -170,7 +212,7 @@ export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob>
 export async function login(email: string, password: string): Promise<LoginResult> {
   const response = await fetch('/api/v1/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: sessionHeaders(true),
     body: JSON.stringify({ email, password, device: 'dev-dashboard' }),
   })
   const payload = await response.json().catch(() => null)
@@ -184,7 +226,7 @@ export async function login(email: string, password: string): Promise<LoginResul
 export async function verifyOTP(email: string, otp: string): Promise<LoginResult> {
   const response = await fetch('/api/v1/verify-otp', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: sessionHeaders(true),
     body: JSON.stringify({ email, otp, device: 'dev-dashboard' }),
   })
   const payload = await response.json().catch(() => null)

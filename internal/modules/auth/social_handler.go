@@ -17,6 +17,8 @@ type SocialLoginRequest struct {
 	CodeVerifier string `json:"code_verifier" validate:"omitempty,min=43,max=128"`
 	RedirectURI  string `json:"redirect_uri" validate:"omitempty,url,max=2048"`
 	Device       string `json:"device" validate:"required,max=100"`
+	// Remember is LoginRequest.Remember.
+	Remember bool `json:"remember"`
 }
 
 type socialProvider struct {
@@ -38,7 +40,12 @@ func (h *Handler) socialLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proof := social.Proof{IDToken: req.IDToken, Code: req.Code, CodeVerifier: req.CodeVerifier, RedirectURI: req.RedirectURI}
-	result, err := h.service.SocialLogin(r.Context(), chi.URLParam(r, "provider"), proof, req.Device, clientIP(r))
+	ctx, err := h.cookies.RequestContext(r, req.Remember)
+	if err != nil {
+		h.Error(w, r, err)
+		return
+	}
+	result, err := h.service.SocialLogin(ctx, chi.URLParam(r, "provider"), proof, req.Device, clientIP(r))
 	if err != nil {
 		h.Error(w, r, err)
 		return

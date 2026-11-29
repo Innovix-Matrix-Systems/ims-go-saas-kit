@@ -25,7 +25,8 @@ Everything lives under `/api/v1`. Breaking changes get a new version prefix; add
 
 | Header | When |
 | --- | --- |
-| `Authorization: Bearer <id>\|<secret>` | every authenticated request |
+| `Authorization: Bearer <id>\|<secret>` | every authenticated request (except a browser app with a session cookie) |
+| `X-Session-Client: app \| dashboard` | the browser apps: sign in with, and then use, an HttpOnly [session cookie](../guides/authentication.md#cookie-sessions) (same-origin only) |
 | `Content-Type: application/json` | request bodies (multipart for uploads) |
 | `Accept-Language: en \| bn` | localised messages |
 | `X-Acting-Tenant`, `X-Acting-Branch` | platform accounts working inside one tenant (needed for writes to tenant resources; without them, reads span every tenant) |

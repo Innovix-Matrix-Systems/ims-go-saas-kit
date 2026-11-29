@@ -61,21 +61,23 @@ import (
 // Dependencies is the composition root's dependency graph. It is constructed
 // per selected mode (serve, CLI commands) and passed explicitly to consumers.
 type Dependencies struct {
-	Config         *config.Config
-	Logger         *slog.Logger
-	Responder      *httpx.Responder
-	Binder         *httpx.Binder
-	Validator      *httpx.Validator
-	I18n           *i18n.Translator
-	Health         *health.Registry
-	HealthHandler  *health.Handler
-	Metrics        *metrics.Registry
-	Limiter        ratelimit.Limiter
-	DB             *database.Registry
-	Tx             *database.TxManager
-	Cache          cache.Store
-	Checker        *authz.Checker
-	Authenticator  authn.Authenticator
+	Config        *config.Config
+	Logger        *slog.Logger
+	Responder     *httpx.Responder
+	Binder        *httpx.Binder
+	Validator     *httpx.Validator
+	I18n          *i18n.Translator
+	Health        *health.Registry
+	HealthHandler *health.Handler
+	Metrics       *metrics.Registry
+	Limiter       ratelimit.Limiter
+	DB            *database.Registry
+	Tx            *database.TxManager
+	Cache         cache.Store
+	Checker       *authz.Checker
+	Authenticator authn.Authenticator
+	// Cookies carries the browser apps' token in an HttpOnly cookie.
+	Cookies        *authn.CookieSessions
 	TenancyOpts    tenancy.ResolveOptions
 	Platform       *Platform
 	System         *system.Module
@@ -197,6 +199,7 @@ func NewDependencies(cfg *config.Config, logger *slog.Logger) (*Dependencies, fu
 		WithSettings(platform.Settings)
 
 	authenticator := platform.Authenticator
+	cookies := authn.NewCookieSessions(cfg)
 	throttle := authn.NewThrottle(store, cfg.Auth.LoginMaxAttempts, cfg.Auth.LoginDecay)
 	authService := authn.NewService(identityRepo, authenticator, platform.OTP, throttle, cfg.Auth).
 		WithSocial(social.New(cfg.Social)).
@@ -243,6 +246,7 @@ func NewDependencies(cfg *config.Config, logger *slog.Logger) (*Dependencies, fu
 		Cache:         store,
 		Checker:       checker,
 		Authenticator: authenticator,
+		Cookies:       cookies,
 		TenancyOpts: tenancy.ResolveOptions{
 			Queries:   queries,
 			Cache:     store,
@@ -257,7 +261,8 @@ func NewDependencies(cfg *config.Config, logger *slog.Logger) (*Dependencies, fu
 		RealtimeListener: realtimeListener,
 		Auth: auth.NewHandler(authService, userService, checker, kit).
 			WithRecovery(platform.Recovery).
-			WithSessions(platform.Sessions),
+			WithSessions(platform.Sessions).
+			WithCookieSessions(cookies),
 		Users:       identity.NewHandler(userService, platform.Files, platform.Exchange, checker, kit),
 		Privacy:     privacy.NewHandler(platform.Privacy, authService, checker, kit),
 		Tenants:     tenants.NewHandler(tenantService, checker, kit),

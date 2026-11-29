@@ -311,6 +311,31 @@ func (a *App) Guest() *Client {
 	return &Client{app: a, headers: map[string]string{}}
 }
 
+// Browser is a guest that names itself as a browser app ("app" or
+// "dashboard"), so a sign-in answers with a session cookie; with a cookie it
+// is that browser signed in.
+func (a *App) Browser(client string, cookie ...*http.Cookie) *Client {
+	browser := a.Guest().Header(authn.SessionClientHeader, client)
+	if len(cookie) > 0 {
+		browser.Header("Cookie", cookie[0].Name+"="+cookie[0].Value)
+	}
+	return browser
+}
+
+// CookieName is the session cookie of a browser app.
+func (a *App) CookieName(client string) string { return a.Deps.Cookies.Name(client) }
+
+// SessionCookie is the client's session cookie in a response, set or
+// cleared (MaxAge < 0); nil when the response leaves it alone.
+func (a *App) SessionCookie(client string, response *Response) *http.Cookie {
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == a.CookieName(client) {
+			return cookie
+		}
+	}
+	return nil
+}
+
 // InTenant sets the acting tenant and branch headers (platform accounts).
 func (c *Client) InTenant(tenantID, branchID int64) *Client {
 	c.headers["X-Acting-Tenant"] = strconv.FormatInt(tenantID, 10)

@@ -202,7 +202,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authenticate with email and password */
+        /**
+         * Authenticate with email and password
+         * @description A browser app sends `X-Session-Client` and gets the token in an HttpOnly cookie instead of the response (`token` is null). The request must be same-origin (403 otherwise).
+         */
         post: operations["authLogin"];
         delete?: never;
         options?: never;
@@ -7466,6 +7469,8 @@ export interface components {
             email: string;
             password: string;
             device: string;
+            /** @description Cookie sessions only: keep me signed in for AUTH_REMEMBER_DAYS. */
+            remember?: boolean;
         };
         /**
          * @example {
@@ -7479,6 +7484,8 @@ export interface components {
             email: string;
             otp: string;
             device: string;
+            /** @description As in LoginRequest. */
+            remember?: boolean;
         };
         /**
          * @example {
@@ -7499,6 +7506,8 @@ export interface components {
              */
             redirect_uri?: string;
             device: string;
+            /** @description As in LoginRequest. */
+            remember?: boolean;
         };
         SocialProvider: {
             /** @example google */
@@ -10828,6 +10837,8 @@ export interface components {
          *     Sent only when impersonating — there is no default.
          */
         ActingTenant: number;
+        /** @description Sent by the browser apps on every request. A sign-in then answers with the token in an HttpOnly cookie, and later requests without an Authorization header use that cookie. Cookie requests must be same-origin. Other clients leave it out and use bearer tokens. */
+        SessionClient: "app" | "dashboard";
         /**
          * @description Optional super-admin impersonation branch id; paired with X-Acting-Tenant. Sent
          *     only when impersonating — there is no default.
@@ -11116,6 +11127,8 @@ export interface operations {
                  *     only when impersonating — there is no default.
                  */
                 "X-Acting-Branch"?: components["parameters"]["ActingBranch"];
+                /** @description Sent by the browser apps on every request. A sign-in then answers with the token in an HttpOnly cookie, and later requests without an Authorization header use that cookie. Cookie requests must be same-origin. Other clients leave it out and use bearer tokens. */
+                "X-Session-Client"?: components["parameters"]["SessionClient"];
             };
             path?: never;
             cookie?: never;
@@ -11142,6 +11155,15 @@ export interface operations {
             };
             /** @description Missing, invalid or expired bearer token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authenticated but not permitted, or tenant context missing. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11185,6 +11207,8 @@ export interface operations {
                  *     only when impersonating — there is no default.
                  */
                 "X-Acting-Branch"?: components["parameters"]["ActingBranch"];
+                /** @description Sent by the browser apps on every request. A sign-in then answers with the token in an HttpOnly cookie, and later requests without an Authorization header use that cookie. Cookie requests must be same-origin. Other clients leave it out and use bearer tokens. */
+                "X-Session-Client"?: components["parameters"]["SessionClient"];
             };
             path?: never;
             cookie?: never;
@@ -11206,6 +11230,15 @@ export interface operations {
             };
             /** @description Missing, invalid or expired bearer token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authenticated but not permitted, or tenant context missing. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11257,7 +11290,10 @@ export interface operations {
     authSocialLogin: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Sent by the browser apps on every request. A sign-in then answers with the token in an HttpOnly cookie, and later requests without an Authorization header use that cookie. Cookie requests must be same-origin. Other clients leave it out and use bearer tokens. */
+                "X-Session-Client"?: components["parameters"]["SessionClient"];
+            };
             path: {
                 provider: string;
             };
@@ -13058,7 +13094,10 @@ export interface operations {
     twoFactorConfirm: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Sent by the browser apps on every request. A sign-in then answers with the token in an HttpOnly cookie, and later requests without an Authorization header use that cookie. Cookie requests must be same-origin. Other clients leave it out and use bearer tokens. */
+                "X-Session-Client"?: components["parameters"]["SessionClient"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13066,6 +13105,8 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                    /** @description Keep the full session that replaces a setup-only one (cookie sessions). */
+                    remember?: boolean;
                 };
             };
         };
@@ -13092,6 +13133,15 @@ export interface operations {
             };
             /** @description Missing, invalid or expired bearer token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authenticated but not permitted, or tenant context missing. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

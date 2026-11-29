@@ -51,11 +51,35 @@ function problemError(status: number, payload: unknown): ApiError {
   return new ApiError(detail, status, problem)
 }
 
-// ── Token storage ────────────────────────────────────────────────────────────
-// The token lives in sessionStorage (this tab, gone when it closes) unless the
-// user chose "keep me signed in", which uses localStorage. Never in a URL.
+// ── Session ──────────────────────────────────────────────────────────────────
+// The access token lives in an HttpOnly cookie the server sets: this code
+// never sees it. CLIENT_HEADER asks for the cookie at sign-in and makes the
+// server read it afterwards (only from this origin).
+//
+// What stays in storage is not secret: a marker saying a cookie session
+// exists, so route guards answer without waiting for a request. The server
+// decides; a 401 clears the marker.
+//
+// A server with AUTH_COOKIE_SESSIONS=false (the app hosted apart from the
+// API) returns the token instead. It is then kept as before: sessionStorage,
+// or localStorage with "keep me signed in".
 
-const TOKEN_KEY = 'ims.app.token'
+const CLIENT_HEADER = 'X-Session-Client'
+const CLIENT_NAME = 'app'
+const TOKEN_KEY = 'ims.app.bearer'
+const MARKER_KEY = 'ims.app.session'
+const CHANNEL = 'ims.app.session'
+
+/** 'setup' is a session that only reaches the two-factor setup routes. */
+export type SessionMarker = 'full' | 'setup' | 'setup-remember'
+
+// The token used to be kept under this key; nothing reads it any more.
+try {
+  window.localStorage.removeItem('ims.app.token')
+  window.sessionStorage.removeItem('ims.app.token')
+} catch {
+  /* storage disabled */
+}
 
 function stores(): Storage[] {
   const out: Storage[] = []
@@ -89,19 +113,51 @@ export function setToken(token: string, remember: boolean): void {
   }
 }
 
-export function clearToken(): void {
+function clearToken(): void {
   for (const store of stores()) store.removeItem(TOKEN_KEY)
+}
+
+// Also kept in memory, so sign-in works with storage disabled.
+let memoryMarker: SessionMarker | null = null
+
+export function getSessionMarker(): SessionMarker | null {
+  try {
+    return window.localStorage.getItem(MARKER_KEY) as SessionMarker | null
+  } catch {
+    return memoryMarker
+  }
+}
+
+export function setSessionMarker(marker: SessionMarker | null): void {
+  memoryMarker = marker
+  try {
+    if (marker) window.localStorage.setItem(MARKER_KEY, marker)
+    else window.localStorage.removeItem(MARKER_KEY)
+  } catch {
+    /* storage disabled: the marker lasts for this page */
+  }
+}
+
+/** Forgets everything this browser holds about the session. */
+export function clearSessionState(): void {
+  clearToken()
+  setSessionMarker(null)
   setActing(null)
 }
 
-/** Whether the current token was stored with "keep me signed in". */
-export function isRemembered(): boolean {
-  try {
-    return Boolean(window.localStorage.getItem(TOKEN_KEY))
-  } catch {
-    return false
-  }
+// Every tab shares the cookie, so a sign-in or sign-out in one changes who the
+// others are. They reload, or a tab could show one account's data while its
+// requests run as another.
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL)
+
+export function announceSessionChange(): void {
+  channel?.postMessage('changed')
 }
+
+channel?.addEventListener('message', () => {
+  setActing(null)
+  window.location.reload()
+})
 
 // ── App-wide events ──────────────────────────────────────────────────────────
 // Some answers change what the whole app shows, not just one screen. The
@@ -124,8 +180,13 @@ function emit(event: ApiEvent): void {
   for (const listener of eventListeners) listener(event)
 }
 
+/** The server ended the session: rejected, or the account was deactivated. */
+export function isSessionOver(error: ApiError): boolean {
+  return error.status === 401 || error.code === 'ACCOUNT_DEACTIVATED'
+}
+
 function report(error: ApiError): void {
-  if (error.status === 401) emit({ type: 'unauthenticated' })
+  if (isSessionOver(error)) emit({ type: 'unauthenticated' })
   else if (error.code === 'TWO_FACTOR_SETUP_REQUIRED') emit({ type: 'two-factor-setup-required' })
   else if (error.code === 'TENANT_SUSPENDED') emit({ type: 'tenant-suspended' })
   else if (error.status === 503 && error.code === 'MAINTENANCE_MODE') emit({ type: 'maintenance', message: error.message })
@@ -176,8 +237,10 @@ export interface RequestOptions {
   idempotent?: boolean
   /** Do not raise app-wide events (sign-in screens handle 401/403 themselves). */
   quiet?: boolean
-  /** Use this token instead of the stored one (e.g. a setup-only token). */
-  token?: string | null
+  /** A bearer token to use instead of the session (a setup-only token). */
+  token?: string
+  /** A call that needs no account: no acting headers. */
+  anonymous?: boolean
   /** Leave out the acting headers (console screens that work as staff). */
   asStaff?: boolean
   /** Read one organization from the console (X-Acting-Tenant for this call only). */
@@ -198,14 +261,15 @@ function buildURL(path: string, query?: Record<string, QueryValue>): string {
 function headersFor(options: RequestOptions): Headers {
   const headers = new Headers({ Accept: 'application/json', 'Accept-Language': getLocale() })
   if (options.body !== undefined && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  const token = options.token === undefined ? getToken() : options.token
+  headers.set(CLIENT_HEADER, CLIENT_NAME)
+  const token = options.token ?? (options.anonymous ? null : getToken())
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (options.idempotent) headers.set('Idempotency-Key', crypto.randomUUID())
   if (options.actingTenant) {
     headers.set('X-Acting-Tenant', String(options.actingTenant))
     return headers
   }
-  const acting = options.asStaff || options.token === null ? null : getActing()
+  const acting = options.asStaff || options.anonymous ? null : getActing()
   if (acting?.kind === 'tenant') headers.set('X-Acting-Tenant', String(acting.tenantId))
   if (acting?.kind === 'user') headers.set('X-Acting-User', String(acting.userId))
   return headers
@@ -254,9 +318,9 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 }
 
 /**
- * Opens a Server-Sent Events stream with the bearer header (EventSource cannot
- * send one) and returns the open response for the caller to read. Errors are
- * ApiError, reported like any other call (a 401 signs out).
+ * Opens a Server-Sent Events stream with the session headers (EventSource
+ * cannot send them) and returns the open response for the caller to read.
+ * Errors are ApiError, reported like any other call (a 401 signs out).
  */
 export async function apiStream(path: string, signal: AbortSignal): Promise<Response> {
   const headers = headersFor({ asStaff: true })

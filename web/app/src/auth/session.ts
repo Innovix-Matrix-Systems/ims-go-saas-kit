@@ -1,9 +1,23 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, clearToken, getActing, getToken, setActing, setToken, type Acting, type LoginResult, type User } from '../api/client'
+import {
+  announceSessionChange,
+  api,
+  clearSessionState,
+  getActing,
+  getSessionMarker,
+  getToken,
+  setActing,
+  setSessionMarker,
+  setToken,
+  type Acting,
+  type LoginResult,
+  type User,
+} from '../api/client'
 import { queryClient } from '../query'
 
 // The signed-in session: who the user is and what they may do. The token is in
-// api/client; the profile and permissions are cached by TanStack Query.
+// an HttpOnly cookie (api/client); the profile and permissions are cached by
+// TanStack Query.
 
 export interface Permission {
   id: number
@@ -38,9 +52,10 @@ export interface PendingSecondFactor {
   remember: boolean
 }
 
-/** A sign-in whose token only reaches the two-factor setup routes. */
+/** A sign-in whose session only reaches the two-factor setup routes. */
 export interface SetupOnlySession {
-  token: string
+  /** Only when the server answers with bearer tokens. */
+  token?: string
   remember: boolean
 }
 
@@ -51,31 +66,53 @@ export type SignInOutcome =
 
 let setupOnly: SetupOnlySession | null = null
 
+/** The setup-only session, also after a reload of the setup page. */
 export function getSetupOnlySession(): SetupOnlySession | null {
-  return setupOnly
+  if (setupOnly) return setupOnly
+  const marker = getSessionMarker()
+  if (marker === 'setup' || marker === 'setup-remember') return { remember: marker === 'setup-remember' }
+  return null
+}
+
+/** The server said this session must turn on two-factor first. */
+export function requireTwoFactorSetup(): void {
+  if (!getSetupOnlySession()) setSessionMarker('setup')
+}
+
+/**
+ * The session is signed in. `token` is null for a cookie session (the cookie
+ * is already set); a server without cookie sessions sends it.
+ */
+export function startSession(token: string | null | undefined, remember: boolean): void {
+  setupOnly = null
+  setActing(null)
+  if (token) setToken(token, remember)
+  setSessionMarker('full')
+  queryClient.clear()
+  announceSessionChange()
 }
 
 function finish(result: LoginResult, email: string, remember: boolean): SignInOutcome {
   if (result.status === 'OTP_REQUIRED') {
     return { kind: 'second-factor', pending: { email, method: result.method ?? 'totp', remember } }
   }
-  if (!result.token) throw new Error('The server did not return a session token.')
   if (result.status === 'TWO_FACTOR_SETUP_REQUIRED') {
-    setupOnly = { token: result.token, remember }
+    clearSessionState()
+    setupOnly = { token: result.token ?? undefined, remember }
+    setSessionMarker(remember ? 'setup-remember' : 'setup')
+    announceSessionChange()
     return { kind: 'two-factor-setup', setup: setupOnly }
   }
-  setupOnly = null
-  setToken(result.token, remember)
-  queryClient.clear()
+  startSession(result.token, remember)
   return { kind: 'signed-in' }
 }
 
 export async function signIn(email: string, password: string, remember: boolean): Promise<SignInOutcome> {
   const result = await api<LoginResult>('/login', {
     method: 'POST',
-    body: { email, password, device: DEVICE },
+    body: { email, password, device: DEVICE, remember },
     quiet: true,
-    token: null,
+    anonymous: true,
   })
   return finish(result, email, remember)
 }
@@ -83,21 +120,19 @@ export async function signIn(email: string, password: string, remember: boolean)
 export async function verifySecondFactor(pending: PendingSecondFactor, code: string): Promise<SignInOutcome> {
   const result = await api<LoginResult>('/verify-otp', {
     method: 'POST',
-    body: { email: pending.email, otp: code.trim(), device: DEVICE },
+    body: { email: pending.email, otp: code.trim(), device: DEVICE, remember: pending.remember },
     quiet: true,
-    token: null,
+    anonymous: true,
   })
   return finish(result, pending.email, pending.remember)
 }
 
-/** Revokes the token on the server (best effort) and clears everything local. */
+/** Revokes the session on the server (best effort) and clears everything local. */
 export async function signOut(): Promise<void> {
-  const token = getToken() ?? setupOnly?.token ?? null
-  if (token) {
+  if (getSessionMarker() || getToken()) {
     try {
-      // The API signs out the tokens of this device name, so send the one
-      // used at sign-in.
-      await api('/logout', { method: 'POST', body: { device: DEVICE }, quiet: true, token })
+      // The server revokes the token and clears the cookie.
+      await api('/logout', { method: 'POST', body: { device: DEVICE }, quiet: true, token: setupOnly?.token })
     } catch {
       /* offline or already revoked: the local session is cleared anyway */
     }
@@ -112,10 +147,13 @@ let sessionEnded = false
  * ended by the server (a 401), so the sign-in page can say so once.
  */
 export function forgetSession(ended = false): void {
+  const had = getSessionMarker() !== null
   setupOnly = null
-  clearToken()
+  clearSessionState()
   queryClient.clear()
   if (ended) sessionEnded = true
+  // Only on a change, so tabs cannot keep reloading each other.
+  if (had) announceSessionChange()
 }
 
 /** True once after the server ended the session; resets when read. */
@@ -126,7 +164,7 @@ export function takeSessionEndedNotice(): boolean {
 }
 
 export function isSignedIn(): boolean {
-  return Boolean(getToken())
+  return getSessionMarker() === 'full'
 }
 
 interface ProfilePermissions {
